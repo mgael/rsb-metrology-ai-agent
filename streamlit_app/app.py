@@ -7,12 +7,18 @@ import re
 from datetime import date, timedelta
 import pandas as pd
 from pathlib import Path
+import matplotlib.pyplot as plt
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image, Table
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import inch
 
 # ---------- PATHS ----------
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = BASE_DIR / "data" / "metrology_logs.xlsx"
 SCOPE_PATH = BASE_DIR / "data" / "rsb_scope_of_services.csv"
 REPORTS_DIR = BASE_DIR / "reports"
+LOGO_PATH = Path(__file__).resolve().parent / "logo.png"
 os.makedirs(REPORTS_DIR, exist_ok=True)
 
 st.set_page_config(page_title="RSB Metrology AI Agent", layout="wide")
@@ -66,24 +72,86 @@ if st.button("Generate Report"):
         passed = (subset["Result"].str.lower() == "pass").sum()
         failed = total - passed
 
+        # ---------- PIE CHART ----------
+        st.subheader("📊 Results Summary")
+        fig, ax = plt.subplots(figsize=(4, 4))
+        ax.pie(
+            [passed, failed],
+            labels=["Passed", "Failed"],
+            autopct="%1.1f%%",
+            startangle=90,
+            explode=(0.05, 0.05),
+            shadow=True,
+        )
+        ax.set_title("Pass/Fail Distribution")
+        chart_path = REPORTS_DIR / "temp_chart.png"
+        fig.savefig(chart_path)
+        st.pyplot(fig)
+
+        # ---------- TEXT REPORT ----------
         report_text = (
-            f"RSB Metrology Report ({start} to {end})\\n"
-            f"Total instruments processed: {total}\\n"
-            f"✅ Passed: {passed}\\n"
-            f"❌ Failed: {failed}\\n\\n"
-            "Breakdown by instrument:\\n"
+            f"RSB Metrology Report ({start} to {end})\n"
+            f"Total instruments processed: {total}\n"
+            f"✅ Passed: {passed}\n"
+            f"❌ Failed: {failed}\n\n"
+            "Breakdown by instrument:\n"
         )
 
         for instr_name, grp in subset.groupby("Instrument"):
-            report_text += f" - {instr_name}: {len(grp)} entries\\n"
+            report_text += f" - {instr_name}: {len(grp)} entries\n"
 
-        report_name = f"report_{start}_{end}.txt"
-        report_path = REPORTS_DIR / report_name
-        with open(report_path, "w", encoding="utf-8") as f:
+        report_name = f"report_{start}_{end}"
+        txt_path = REPORTS_DIR / f"{report_name}.txt"
+        with open(txt_path, "w", encoding="utf-8") as f:
             f.write(report_text)
 
-        st.success(f"Report generated and saved as {report_name}")
+        st.success(f"Report generated and saved as {report_name}.txt")
         st.text_area("📄 Report Preview", report_text, height=300)
+
+        # ---------- EXPORT TO PDF ----------
+        st.subheader("📄 Export Report to PDF")
+
+        def export_to_pdf():
+            pdf_path = REPORTS_DIR / f"{report_name}.pdf"
+            doc = SimpleDocTemplate(pdf_path, pagesize=A4)
+            styles = getSampleStyleSheet()
+            story = []
+
+            # Add header with logo
+            if os.path.exists(LOGO_PATH):
+                story.append(Image(str(LOGO_PATH), width=1.5 * inch, height=1.5 * inch))
+            story.append(Paragraph("<b>Rwanda Standards Board (RSB)</b>", styles["Title"]))
+            story.append(Paragraph("National Metrology Department", styles["Normal"]))
+            story.append(Spacer(1, 12))
+
+            # Report Summary
+            story.append(Paragraph(f"<b>Reporting Period:</b> {start} to {end}", styles["Normal"]))
+            story.append(Spacer(1, 12))
+            story.append(Paragraph(f"Total Instruments Processed: <b>{total}</b>", styles["Normal"]))
+            story.append(Paragraph(f"✅ Passed: <b>{passed}</b>", styles["Normal"]))
+            story.append(Paragraph(f"❌ Failed: <b>{failed}</b>", styles["Normal"]))
+            story.append(Spacer(1, 12))
+
+            # Pie chart
+            story.append(Image(str(chart_path), width=300, height=300))
+            story.append(Spacer(1, 12))
+
+            # Breakdown Table
+            story.append(Paragraph("<b>Breakdown by Instrument:</b>", styles["Heading3"]))
+            data = [["Instrument", "Entries"]]
+            for instr_name, grp in subset.groupby("Instrument"):
+                data.append([instr_name, len(grp)])
+            table = Table(data)
+            story.append(table)
+
+            doc.build(story)
+            return pdf_path
+
+        if st.button("Export to PDF"):
+            pdf_file = export_to_pdf()
+            st.success(f"✅ PDF saved successfully: {pdf_file.name}")
+            with open(pdf_file, "rb") as f:
+                st.download_button("⬇️ Download PDF", f, file_name=pdf_file.name)
 
 # ---------- CHAT RETRIEVAL ----------
 st.header("3️⃣ Retrieve Past Reports via Chat")
@@ -99,22 +167,22 @@ if st.button("Send"):
     if not files:
         response = "No reports found yet."
     elif "list" in query.lower():
-        response = "📁 Available reports:\\n" + "\\n".join(files)
+        response = "📁 Available reports:\n" + "\n".join(files)
     elif "last" in query.lower() or "recent" in query.lower():
         latest = files[-1]
-        response = f"📄 Latest report: {latest}\\n"
-        with open(REPORTS_DIR / latest, "r", encoding="utf-8") as f:
+        response = f"📄 Latest report: {latest}\n"
+        with open(REPORTS_DIR / latest, "r", encoding="utf-8", errors="ignore") as f:
             preview = f.read(300)
-        response += f"\\nPreview:\\n{preview}..."
-    elif re.search(r"\\d{4}-\\d{2}", query):
-        pattern = re.search(r"(\\d{4}-\\d{2})", query).group(1)
+        response += f"\nPreview:\n{preview}..."
+    elif re.search(r"\d{4}-\d{2}", query):
+        pattern = re.search(r"(\d{4}-\d{2})", query).group(1)
         matches = [f for f in files if pattern in f]
         if matches:
             fname = matches[-1]
-            response = f"Report found: {fname}\\n"
-            with open(REPORTS_DIR / fname, "r", encoding="utf-8") as f:
+            response = f"Report found: {fname}\n"
+            with open(REPORTS_DIR / fname, "r", encoding="utf-8", errors="ignore") as f:
                 preview = f.read(300)
-            response += f"\\nPreview:\\n{preview}..."
+            response += f"\nPreview:\n{preview}..."
         else:
             response = f"No report found for {pattern}."
     else:
@@ -139,4 +207,5 @@ if uploaded:
     with open(save_path, "wb") as f:
         f.write(uploaded.read())
     st.success(f"{uploaded.name} uploaded successfully.")
+
 
