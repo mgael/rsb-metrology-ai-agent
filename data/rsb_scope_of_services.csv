@@ -1,0 +1,5 @@
+Instrument,Category,Scope,Notes
+Pressure Gauge,Pressure,Within,Calibrated in mechanical lab
+Weighing Scale,Mass,Within,Standard mass comparison
+Thermometer,Temperature,Out of scope,No traceable reference
+Voltmeter,Electrical,Within,Calibrated using standard meter

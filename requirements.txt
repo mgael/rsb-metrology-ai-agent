@@ -1,0 +1,8 @@
+streamlit
+pandas
+openpyxl
+reportlab
+fpdf2
+matplotlib
+python-dotenv
+openai
